@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import mekanism.api.Coord4D;
+import mekanism.api.EnumColor;
 import mekanism.common.base.ILogisticalTransporter;
 import mekanism.common.capabilities.Capabilities;
 import mekanism.common.content.transporter.PathfinderCache.PathData;
@@ -29,6 +31,22 @@ import net.minecraft.world.World;
 import org.apache.commons.lang3.tuple.Pair;
 
 public final class TransporterPathfinder {
+
+    // --- Ocean Outlast patch: per-network, per-tick "unroutable class" memo ---
+    // Keyed by (item kind, pipe colour). Skips redundant idle pathfinds within a tick.
+    private static final Map<InventoryNetwork, Long> MEMO_TICK = new WeakHashMap<>();
+    private static final Map<InventoryNetwork, Set<Pair<HashedItem, EnumColor>>> MEMO_FAIL = new WeakHashMap<>();
+
+    private static Set<Pair<HashedItem, EnumColor>> failedClassesFor(InventoryNetwork net, long now) {
+        Long t = MEMO_TICK.get(net);
+        if (t == null || t.longValue() != now) {
+            MEMO_TICK.put(net, now);
+            Set<Pair<HashedItem, EnumColor>> s = new HashSet<>();
+            MEMO_FAIL.put(net, s);
+            return s;
+        }
+        return MEMO_FAIL.get(net);
+    }
 
     public static List<Destination> getPaths(ILogisticalTransporter start, TransporterStack stack, TransitRequest request, int min) {
         InventoryNetwork network = start.getTransmitterNetwork();
@@ -74,8 +92,19 @@ public final class TransporterPathfinder {
     }
 
     public static Destination getNewBasePath(ILogisticalTransporter start, TransporterStack stack, TransitRequest request, int min) {
+        InventoryNetwork network = start.getTransmitterNetwork();
+        Set<Pair<HashedItem, EnumColor>> failed = null;
+        Pair<HashedItem, EnumColor> key = null;
+        if (network != null && !stack.itemStack.isEmpty()) {          // itemStack empty => fresh admission; don't memoize
+            failed = failedClassesFor(network, start.world().getTotalWorldTime());
+            key = Pair.of(new HashedItem(stack.itemStack), stack.color);
+            if (failed.contains(key)) {
+                return null;                                          // known unroutable this tick -> skip pathfind
+            }
+        }
         List<Destination> paths = getPaths(start, stack, request, min);
         if (paths.isEmpty()) {
+            if (failed != null) failed.add(key);                      // memoize the failure for this (kind,colour)
             return null;
         }
         return paths.get(0);
