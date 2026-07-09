@@ -6,12 +6,15 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import mekanism.api.Coord4D;
+import mekanism.api.EnumColor;
 import mekanism.api.transmitters.DynamicNetwork;
 import mekanism.api.transmitters.IGridTransmitter;
+import mekanism.common.content.transporter.HashedItem;
 import mekanism.common.content.transporter.TransitRequest;
 import mekanism.common.content.transporter.TransitRequest.TransitResponse;
 import mekanism.common.content.transporter.TransporterManager;
 import mekanism.common.content.transporter.TransporterStack;
+import mekanism.common.transmitters.TransporterImpl;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.fml.common.FMLCommonHandler;
@@ -86,6 +89,25 @@ public class InventoryNetwork extends DynamicNetwork<TileEntity, InventoryNetwor
     @Override
     public String toString() {
         return "[InventoryNetwork] " + transmitters.size() + " transmitters, " + possibleAcceptors.size() + " acceptors.";
+    }
+
+    // --- Ocean Outlast patch: is there an in-transit item of this kind with no DEST route,
+    // whose colour competes with a pull of `color`? An uncoloured (null) stuck item travels
+    // through every pipe, so it competes with any pull colour; a coloured stuck item competes
+    // only with a matching pull colour. ---
+    public boolean hasUnroutedStack(HashedItem kind, EnumColor color) {
+        for (IGridTransmitter<TileEntity, InventoryNetwork, Void> t : this.transmitters) {
+            if (!(t instanceof TransporterImpl)) continue;
+            for (TransporterStack s : ((TransporterImpl) t).getTransit()) {
+                if (s.getPathType() != TransporterStack.Path.DEST
+                        && !s.itemStack.isEmpty()
+                        && (s.color == null || s.color == color)
+                        && new HashedItem(s.itemStack).equals(kind)) {
+                    return true;   // early exit; cheap even with a large pile
+                }
+            }
+        }
+        return false;
     }
 
     @Override

@@ -129,6 +129,13 @@ public class TileEntityLogisticalTransporter extends TileEntityTransmitter<TileE
             if (tile != null) {
                 TransitRequest request = TransitRequest.buildInventoryMap(tile, side, tier.getPullAmount());
 
+                // --- Ocean Outlast patch: don't pull a (kind,colour) that already has an unrouted item ---
+                final InventoryNetwork net = getTransmitter().getTransmitterNetwork();
+                final EnumColor pullColor = getTransmitter().getColor();
+                if (net != null) {
+                    request.getItemMap().keySet().removeIf(k -> net.hasUnroutedStack(k, pullColor));
+                }
+
                 // There's a stack available to insert into the network...
                 if (!request.isEmpty()) {
                     TransitResponse response = TransporterUtils.insert(tile, getTransmitter(), request, getTransmitter().getColor(), true, 0);

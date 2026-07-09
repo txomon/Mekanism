@@ -227,6 +227,16 @@ public class TransporterImpl extends TransmitterImpl<TileEntity, InventoryNetwor
         if (!stack.canInsertToTransporter(this, from)) {
             return TransitResponse.EMPTY;
         }
+        // --- Ocean Outlast patch: don't admit a kind that already has an unrouted item in the
+        // network. The injector (logistical sorter / auto-eject / pull) then backs off — its items
+        // stay in the source chest instead of piling into the pipe ahead of the existing backlog. ---
+        InventoryNetwork net = getTransmitterNetwork();
+        if (net != null) {
+            request.getItemMap().keySet().removeIf(k -> net.hasUnroutedStack(k, color));
+            if (request.isEmpty()) {
+                return TransitResponse.EMPTY;
+            }
+        }
         TransitResponse response = stack.recalculatePath(request, this, min);
         return getTransitResponse(doEmit, stack, response);
     }
@@ -256,6 +266,14 @@ public class TransporterImpl extends TransmitterImpl<TileEntity, InventoryNetwor
         stack.color = color;
         if (!canReceiveFrom(outputter, from) || !stack.canInsertToTransporter(this, from)) {
             return TransitResponse.EMPTY;
+        }
+        // --- Ocean Outlast patch: same admission gate for round-robin sorter injection. ---
+        InventoryNetwork net = getTransmitterNetwork();
+        if (net != null) {
+            request.getItemMap().keySet().removeIf(k -> net.hasUnroutedStack(k, color));
+            if (request.isEmpty()) {
+                return TransitResponse.EMPTY;
+            }
         }
         TransitResponse response = stack.recalculateRRPath(request, outputter, this, min);
         return getTransitResponse(doEmit, stack, response);
